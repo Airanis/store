@@ -42,7 +42,8 @@ curl -X PUT localhost:8770/entities/note/n1 -H "Authorization: Bearer change-me"
 curl localhost:8770/entities/note -H "Authorization: Bearer change-me" -H "X-Airanis-User: alice"
 ```
 
-With Docker: `docker compose -f docker-compose.example.yml up --build`.
+With Docker: the ready-made image `ghcr.io/airanis/store:0.1` (amd64, arm64), or your own build,
+`docker compose -f docker-compose.example.yml up --build`.
 
 ## Trust model
 
