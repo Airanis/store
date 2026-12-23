@@ -1,0 +1,86 @@
+"""Push notifications: Web Push (RFC 8030/8291, VAPID) and, as an option, Firebase Cloud Messaging.
+
+Web Push serves browsers (PWA) and Android apps through UnifiedPush: a UnifiedPush distributor (ntfy, NextPush…)
+hands the app a Web Push endpoint, which the app registers here like a browser would. No Google service is
+involved unless the user's distributor uses one. Apps built with Firebase register an FCM token instead (kept as
+the endpoint "fcm:<token>"); Google then only carries a type and an identifier (fcm.py).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from pathlib import Path
+from typing import Callable
+
+from sqlmodel import Session, select
+
+from . import fcm
+from .config import Config
+from .models import PushSubscription
+
+logger = logging.getLogger("airanis.store.push")
+
+
+def web_push(cfg: Config) -> bool:
+    return bool(cfg.vapid_public_key and cfg.vapid_subject and Path(cfg.vapid_private_key_path).exists())
+
+
+_fcm: dict[str, fcm.Fcm] = {}
+
+
+def firebase(cfg: Config) -> fcm.Fcm | None:
+    if not cfg.fcm_service_account:
+        return None
+    f = _fcm.setdefault(cfg.fcm_service_account, fcm.Fcm(cfg.fcm_service_account))
+    return f if f.enabled else None
+
+
+def enabled(cfg: Config) -> bool:
+    return web_push(cfg) or firebase(cfg) is not None
+
+
+def endpoint_ok(cfg: Config, endpoint: str) -> bool:
+    return endpoint.startswith("https://") or (cfg.push_allow_http and endpoint.startswith("http://"))
+
+
+def send(cfg: Config, engine, user_id: str, payload: dict) -> bool:
+    """Send to every subscription of the user; expired subscriptions are removed. True if one accepted it."""
+    if not enabled(cfg):
+        return False
+    delivered = False
+    with Session(engine) as session:
+        for sub in session.exec(select(PushSubscription).where(PushSubscription.user_id == user_id)).all():
+            if sub.endpoint.startswith(fcm.PREFIX):
+                f = firebase(cfg)
+                if f is None:
+                    continue
+                try:
+                    f.send(sub.endpoint[len(fcm.PREFIX):], payload)
+                    delivered = True
+                except fcm.Gone:
+                    session.delete(sub)
+                except Exception as exc:  # network, key…
+                    logger.warning("fcm failed: %s", type(exc).__name__)
+                continue
+            if not web_push(cfg):
+                continue
+            from pywebpush import WebPushException, webpush
+            try:
+                webpush(subscription_info={"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
+                        data=json.dumps(payload, ensure_ascii=False), vapid_private_key=cfg.vapid_private_key_path,
+                        vapid_claims={"sub": cfg.vapid_subject}, ttl=86400, timeout=10)
+                delivered = True
+            except WebPushException as exc:
+                status = getattr(exc.response, "status_code", None)
+                if status in (404, 410):
+                    session.delete(sub)
+                logger.warning("push refused (%s)", status)
+            except Exception as exc:  # network, key…
+                logger.warning("push failed: %s", type(exc).__name__)
+        session.commit()
+    return delivered
+
+
+def in_background(fn: Callable[[], None]) -> None:
+    threading.Thread(target=fn, daemon=True, name="push").start()

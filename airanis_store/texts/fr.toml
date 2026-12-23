@@ -1,0 +1,21 @@
+# Textes envoyés au modèle par Airanis Store, en français ([texts] lang = "fr" ou AIRANIS_LANG=fr).
+
+[email]
+prompt = """$request
+
+E-mail reçu (objet : $subject) :
+$body"""
+default_request = "Traite cet e-mail."
+attached_files = """
+
+Fichiers joints :
+$files"""
+context = """E-mail de $sender
+Objet : $subject
+
+$body"""
+context_attachments = """
+
+Pièces jointes : $names"""
+default_title = "E-mail"
+continue = "Continuer dans l'app"

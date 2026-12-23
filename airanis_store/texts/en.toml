@@ -1,0 +1,27 @@
+# Texts Airanis Store sends to the model, and the language-dependent parsing rules. Copy a key into your own
+# <lang>.toml ([texts] dirs) to change it. Placeholders: $name.
+
+[email]
+# The message given to the harness for a request by email.
+prompt = """$request
+
+Email received (subject: $subject):
+$body"""
+default_request = "Handle this email."
+attached_files = """
+
+Attached files:
+$files"""
+# What the conversation shows of the email in the app.
+context = """Email from $sender
+Subject: $subject
+
+$body"""
+context_attachments = """
+
+Attachments: $names"""
+default_title = "Email"
+continue = "Continue in the app"
+# Header of a quoted or forwarded message, where the request stops. Keep several languages: people reply from
+# mail clients set to any language.
+quote_header = "^\\s*(le .+ a écrit|on .+ wrote|am .+ schrieb|-{2,}\\s*(original message|message d'origine|forwarded|ursprüngliche nachricht)|de\\s*:|from\\s*:|von\\s*:)"

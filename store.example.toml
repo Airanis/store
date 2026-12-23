@@ -1,0 +1,76 @@
+# Airanis Store configuration. Copy to store.toml (or point AIRANIS_STORE_CONFIG at your file).
+# Environment overrides: AIRANIS_STORE_HOST, AIRANIS_STORE_PORT, DATABASE_URL, AIRANIS_STORE_ATTACHMENTS,
+# AIRANIS_STORE_ADMINS (comma separated), VAPID_PUBLIC_KEY.
+
+[server]
+host = "127.0.0.1"
+port = 8770
+token_env = "AIRANIS_STORE_TOKEN"        # variable holding the gateway's bearer token (required)
+
+[storage]
+database_url = "sqlite:///data/store.db" # or postgresql+psycopg://user:password@host/db
+attachment_dir = "data/attachments"
+max_attachment_bytes = 26214400          # 25 MiB
+crash_dir = "data/crashes"
+
+[access]
+admins = ["alice"]                       # user ids, as the gateway sends them
+profiles = ["admin", "user", "child"]   # profiles mini-app visibility is set for
+admin_profile = "admin"                  # profile of administrators
+default_profile = "user"                # profile when the gateway sends none
+profile_aliases = {}                     # header value -> profile, e.g. { "1" = "child" }
+
+[sharing]
+kinds = ["conversation", "project"]      # what users may share with each other
+hidden_user_prefixes = ["guest:", "space:"]
+
+# Groups: people who belong together. Share with "group:family" to share with all of them; use a group in spaces
+# and in a mini-app's allowedUsers.
+[groups.family]
+label = "Family"
+members = ["alice", "bob", "carol", "dan"]
+
+# Shared spaces: documents of the whole household, at /entities/{kind}?space=<name>.
+# The apps show each space a person belongs to as a shared list of tasks (everyone ticks the same checklist).
+[spaces.groceries]
+label = "Groceries"                      # name shown by the apps (default: the name)
+groups = ["family"]                      # members of these groups
+members = []                             # and these users ("*" = every signed-in user)
+profiles = []                            # and every user with one of these profiles
+read_only = false
+
+[headers]                                # names of the headers your gateway sets
+user = "X-Airanis-User"
+user_name = "X-Airanis-User-Name"
+profile = "X-Airanis-Profile"
+version = "X-Airanis-Version"
+filename = "X-Airanis-Filename"
+
+[push]                                   # Web Push (browsers, UnifiedPush) and/or Firebase; leave empty to disable
+vapid_public_key = ""
+vapid_private_key_path = "data/vapid_private.pem"
+vapid_subject = ""                       # "mailto:you@example.org"
+# fcm_service_account = "data/firebase-service-account.json"   # apps built with Firebase (google-services.json):
+#                                          Google only carries a type and an id, never a title or a text
+allow_http = false                       # accept http:// endpoints (a UnifiedPush distributor on your LAN)
+sync_kinds = ["reminder", "delivery"]                # a write of these kinds sends a silent push: the apps sync them at once
+app_url = ""                             # opened by notifications, e.g. "https://chat.example.org"
+
+[email]                                  # requests by email; the mailbox lives on your mail server
+enabled = false
+address = "assistant@example.org"        # the address people write to
+display_name = "Airanis"
+trigger = "@airanis"                     # a request starts with this word: "@airanis summarise the attachment"
+ingest_token_env = "AIRANIS_EMAIL_TOKEN" # shared with the connector (python -m airanis_store.mail_connector)
+harness_url = "http://127.0.0.1:8760"
+harness_token_env = "AIRANIS_TOKEN"
+harness_user_header = "X-Airanis-User"
+tools = []                               # tool groups a request may use
+memories = []
+reply = true                             # answer by mail
+daily_send_limit = 100
+
+# Texts sent to the model (email requests…) and language-dependent parsing: airanis_store/texts/<lang>.toml.
+[texts]
+lang = "en"                              # en, fr
+# dirs = ["/etc/airanis/texts"]          # your own <lang>.toml files, stronger than the shipped ones
