@@ -12,4 +12,7 @@ COPY LICENSE NOTICE ./
 # Mount store.toml at /app/store.toml and a volume at /app/data.
 ENV AIRANIS_STORE_HOST=0.0.0.0
 EXPOSE 8770
+# The version of a published image (its tag), said by /health; empty when built from source.
+ARG AIRANIS_VERSION=""
+ENV AIRANIS_VERSION=$AIRANIS_VERSION
 CMD ["python", "-m", "airanis_store"]

@@ -159,7 +159,7 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
 
     @app.get("/health")
     def health():
-        return {"ok": True}
+        return {"ok": True, "version": os.environ.get("AIRANIS_VERSION", "")}
 
     @app.get("/entities/{kind}")
     def list_entities(kind: str, metadata_only: bool = False, space: str = "", since: float = 0,
