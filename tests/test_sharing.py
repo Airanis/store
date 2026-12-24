@@ -96,3 +96,109 @@ def test_fcm_carries_no_content(store, monkeypatch, tmp_path):
     assert push.send(store.app.state.cfg, store.app.state.engine, "alice", {"type": "message", "id": "m1", "title": "Bob", "body": "secret"})
     sent = calls[-1][1]["json"]["message"]
     assert sent["token"] == "tok:EN_1" and sent["data"] == {"type": "message", "id": "m1"}
+
+
+# Two people in one conversation -------------------------------------------------------------------------------------
+
+def shared(store, *messages, at=1000):
+    store.put("/entities/conversation/s1", content=json.dumps({"id": "s1", "title": "Trip", "pinned": True, "updatedAt": at,
+              "messages": list(messages)}), headers=A)
+    assert store.put("/shares/conversation/s1/bob", headers=A).json()["ok"]
+
+
+def user(text, **more):
+    return {"role": "user", "content": text, **more}
+
+
+def answer(text, **more):
+    return {"role": "assistant", "content": text, **more}
+
+
+def read(store, headers=A):
+    path = "/entities/conversation/s1" if headers is A else "/shared/alice/conversation/s1"
+    return json.loads(store.get(path, headers=headers).json()["data"])
+
+
+def write(store, headers, base, *messages, at=2000, **more):
+    path = "/entities/conversation/s1" if headers is A else "/shared/alice/conversation/s1"
+    r = store.put(f"{path}?base={base}", content=json.dumps({"id": "s1", "title": "Trip", "updatedAt": at,
+                                                             "messages": list(messages), **more}), headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_nobody_loses_what_they_wrote_at_the_same_time(store):
+    shared(store, user("hello"), answer("hi"))
+    start = [user("hello"), answer("hi")]
+    r = write(store, B, 1000, *start, user("train?"), answer("yes"), at=3000)
+    assert r["merged"] is False and r["updatedAt"] == 3000
+    # Alice wrote from the copy she had, with an earlier clock: both exchanges stay, Bob's first.
+    r = write(store, A, 1000, *start, user("hotel?"), answer("two"), at=2500)
+    assert r["merged"] is True and r["updatedAt"] == 3001
+    texts = [m["content"] for m in read(store)["messages"]]
+    assert texts == ["hello", "hi", "train?", "yes", "hotel?", "two"]
+    assert [m["content"] for m in json.loads(r["data"])["messages"]] == texts
+    # Sent again after a lost connection: nothing twice.
+    write(store, A, 1000, *start, user("hotel?"), answer("two"), at=2600)
+    assert [m["content"] for m in read(store)["messages"]] == texts
+
+
+def test_a_deletion_made_on_the_current_copy_stays(store):
+    shared(store, user("hello"), answer("hi"), user("oops"), answer("?"))
+    write(store, A, 1000, user("hello"), answer("hi"), at=500)            # a slow clock changes nothing
+    assert len(read(store)["messages"]) == 2 and read(store)["updatedAt"] == 1001
+
+
+def test_messages_are_signed_by_who_writes_them(store):
+    shared(store, user("hello"))
+    write(store, B, 1000, user("hello"), user("I am Alice", authorId="alice", authorName="Alice"), answer("ok"))
+    got = read(store)["messages"]
+    assert "authorId" not in got[0] or got[0]["authorId"] == "alice"
+    assert [m["authorId"] for m in got[1:]] == ["bob", "bob"] and got[1]["authorName"] == "Bob"
+    # Alice cannot put words in Bob's mouth either, and Bob's own stay his in her copy.
+    at = read(store)["updatedAt"]
+    write(store, A, at, *got, user("sure", authorId="bob"), at=9000)
+    assert [m.get("authorId") for m in read(store)["messages"]][1:] == ["bob", "bob", "alice"]
+
+
+def test_a_member_does_not_change_what_is_the_owners(store):
+    shared(store, user("hello"))
+    write(store, B, 1000, user("hello"), user("me"), projectId="p9", pinned=False, archived=True)
+    got = read(store)
+    assert got["pinned"] is True and "archived" not in got and "projectId" not in got
+    store.delete("/entities/conversation/s1", headers=A)
+    r = store.put("/shared/alice/conversation/s1", content='{"messages": []}', headers=B)
+    assert r.status_code == 404
+
+
+def test_only_what_changed_is_sent(store):
+    shared(store, user("hello"))
+    item = store.get("/shared?metadata_only=1", headers=B).json()["items"][0]
+    assert "data" not in item and item["version"]
+    same = store.get(f"/shared/alice/conversation/s1?known={item['version']}", headers=B).json()
+    assert same["unchanged"] is True and "data" not in same
+    write(store, A, 1000, user("hello"), user("again"))
+    assert "data" in store.get(f"/shared/alice/conversation/s1?known={item['version']}", headers=B).json()
+
+
+def test_files_of_the_answers_are_seen_by_everyone_in_the_conversation(store):
+    shared(store, user("draw"), answer("done", creations=[{"id": "k", "attachment": "f-alice"}]))
+    store.put("/attachments/f-alice", content=b"cat", headers=A)
+    store.put("/attachments/f-secret", content=b"secret", headers=A)
+    store.put("/attachments/f-bob", content=b"dog", headers=B)
+    path = "/shared/alice/conversation/s1/attachments/"
+    assert store.get(path + "f-alice", headers=B).content == b"cat"
+    assert store.get(path + "f-secret", headers=B).status_code == 404
+    assert store.get(path + "f-alice", headers=headers("eve", name="Eve")).status_code == 403
+    # A file named in a message of Bob's is looked for in Bob's account: Alice's others stay hers.
+    messages = read(store)["messages"]
+    write(store, B, 1000, *messages, answer("x", authorId="alice", creations=[{"attachment": "f-secret"}]),
+          answer("y", creations=[{"attachment": "f-bob"}]))
+    assert store.get(path + "f-secret", headers=B).status_code == 404
+    assert store.get(path + "f-bob", headers=A).content == b"dog"
+
+
+def test_sharing_follows_the_rules_of_messages(store):
+    store.put("/entities/conversation/s1", content='{"id": "s1", "messages": []}', headers=A)
+    store.put("/messages/settings", json={"receive": "nobody"}, headers=B)
+    assert store.put("/shares/conversation/s1/bob", headers=A).status_code == 403

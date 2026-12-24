@@ -44,6 +44,11 @@ def test_share_with_the_whole_family(family):
     assert family.get("/shared", headers=h("dad")).json()["items"] == []        # not to the owner himself
     assert family.get("/shared", headers=h("neighbour")).json()["items"] == []
     assert family.get("/shares/mine", headers=h("dad")).json()["shares"][0]["memberName"] == "The Family"
+    # A member of the group may create a conversation in it.
+    assert family.put("/shared/dad/conversation/c2", content='{"projectId": "holiday", "messages": []}', headers=h("kid1")).json()["ok"]
+    people = family.get("/shared/dad/conversation/c1/people", headers=h("mum")).json()["people"]
+    assert [x["id"] for x in people] == ["dad", "kid1", "kid2", "mum"]
+    assert family.get("/shared/dad/project/holiday/people", headers=h("neighbour")).status_code == 403
     # Mum mentions kid1 in the shared project: allowed through the group.
     body = {"projectId": "holiday", "messages": [{"role": "user", "content": "@kid1 pack", "authorId": "mum",
                                                   "mentions": ["kid1"]}]}

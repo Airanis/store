@@ -85,10 +85,12 @@ to change any key without forking.
 | GET | `/spaces` | Shared spaces of the caller. |
 | GET | `/users` | Other known users, to share with. |
 | GET | `/shares/mine` | What the caller shared. |
-| PUT / DELETE | `/shares/{kind}/{id}/{member}` | Share or unshare; `member` may be `group:<name>`. |
-| GET | `/shared` | What others shared with the caller (projects with their conversations). |
-| GET | `/shared/{owner}/{kind}/{id}` | Read a shared item. |
-| PUT | `/shared/{owner}/conversation/{id}` | Write in a shared conversation, or create one in a shared project. |
+| PUT / DELETE | `/shares/{kind}/{id}/{member}` | Share or unshare; `member` may be `group:<name>`. Refused to people who do not take the caller's messages. |
+| GET | `/shared` | What others shared with the caller (projects with their conversations); `metadata_only=1`: ids and versions. |
+| GET | `/shared/{owner}/{kind}/{id}` | Read a shared item; `known=<version>`: nothing sent when it is still that one. |
+| GET | `/shared/{owner}/{kind}/{id}/people` | Everyone in it (owner included): whom one may mention. |
+| PUT | `/shared/{owner}/conversation/{id}` | Write in a shared conversation, or create one in a shared project; `base`: see below. |
+| GET | `/shared/{owner}/conversation/{id}/attachments/{file}` | A file one of its answers shows, whoever's account holds it. |
 | GET / POST | `/mentions`, `/mentions/ack` | Unacknowledged mentions of the caller; acknowledge them. |
 | GET / POST | `/push/key`, `/push/subscribe`, `/push/unsubscribe` | Web Push / UnifiedPush subscriptions. |
 | GET / PUT | `/mcp-catalog` | Tool groups and who may use them (writing: administrators). |
@@ -99,6 +101,14 @@ to change any key without forking.
 | POST | `/email/notify` | Mail a user at their registered address (for the harness). |
 | POST / GET | `/email/inbound`, `/email/internal/outbox…` | For the mail connector only (its own token). |
 | POST | `/crash-report` | A client's crash report, kept in a local file. |
+
+## Several people in one conversation
+
+Clients send whole conversations. When one is shared, they add `?base=<updatedAt of the copy they started from>` (on
+`/entities/conversation/{id}` for its owner, on `/shared/…` for the others): if someone else wrote meanwhile, the store
+keeps what both added and answers with the result (`merged`, `data`); `updatedAt` in the answer is the next `base`.
+The store signs each new message with its writer (`authorId`, `authorName`): nobody writes in someone else's name. A
+member cannot move, rename, pin or archive the owner's conversation.
 
 ## Extending
 
@@ -133,3 +143,6 @@ Privacy: <https://airanis.org/legal.html#app-privacy>.
 
 Apache License 2.0, see [LICENSE](LICENSE). You may use Airanis to build your own apps, open or closed; keep the
 [NOTICE](NOTICE) file, which credits the original author.
+
+`tools/stand.py` starts this store behind a stand-in for the gateway and the harness, on this machine only: the web and
+Android apps' end-to-end tests use it.

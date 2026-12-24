@@ -65,6 +65,12 @@ def install(app: FastAPI, cfg: Config, engine, caller: Callable, attachment_path
         r = rules(session, recipient)["receive"]
         return r == "everyone" or (r == "groups" and share_group(sender, recipient))
 
+    def may_share(session: Session, owner: str, member: str) -> bool:
+        """Whether [owner] may share with [member] (a person or "group:<name>", checked by the caller)."""
+        return rules(session, owner)["send"] and (member.startswith("group:") or may_write(session, owner, member))
+
+    app.state.may_share = may_share
+
     def people(session: Session) -> list[str]:
         ids = {r.user_id for r in session.exec(select(KnownUser)).all()}
         return sorted(i for i in ids if not any(i.startswith(p) for p in cfg.hidden_user_prefixes))

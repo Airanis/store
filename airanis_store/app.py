@@ -36,7 +36,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from .texts import T
 from . import config as config_mod
-from . import migrations, push
+from . import migrations, push, sharing
 from .models import (KnownUser, McpCatalogEntry, MentionEntry, MiniAppCatalogEntry, PushSubscription, ShareEntry,
                      StoredEntity)
 
@@ -182,12 +182,15 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
             return answer
 
     @app.get("/entities/{kind}/{entity_id}")
-    def get_entity(kind: str, entity_id: str, space: str = "", who: Caller = Depends(caller)):
+    def get_entity(kind: str, entity_id: str, space: str = "", known: int = 0, who: Caller = Depends(caller)):
+        """`known`: the version the client has; the document is left out when it is still that one."""
         owner = owner_for(who, space, write=False)
         with Session(engine) as session:
             row = session.get(StoredEntity, {"user_id": owner, "kind": kind, "id": entity_id})
             if row is None:
                 raise HTTPException(404, "unknown entity")
+            if known and known == row.logical_version:
+                return {"id": row.id, "version": row.logical_version, "deleted": row.deleted, "unchanged": True}
             return {"id": row.id, "data": None if row.deleted else row.data_json,
                     "version": row.logical_version, "deleted": row.deleted}
 
@@ -216,11 +219,52 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
                                      logical_version=version or int(time.time() * 1000), deleted=deleted))
         return None
 
+    def is_shared(session: Session, owner: str, conversation_id: str, project_id: str) -> bool:
+        return session.exec(select(ShareEntry).where(
+            ShareEntry.owner_id == owner,
+            ((ShareEntry.kind == "conversation") & (ShareEntry.entity_id == conversation_id))
+            | ((ShareEntry.kind == "project") & (ShareEntry.entity_id == project_id)))).first() is not None
+
+    def write_shared(session: Session, owner: str, entity_id: str, incoming: dict, base: float, who: Caller) -> dict:
+        """Writes a conversation several people write in (sharing.py). The answer holds the `updatedAt` kept, the
+        client's next `base`, and the document (`data`) when someone else had written meanwhile."""
+        row = session.get(StoredEntity, {"user_id": owner, "kind": "conversation", "id": entity_id},
+                          with_for_update=True, populate_existing=True)
+        stored = _json(row.data_json, {}) if row and not row.deleted else {}
+        if stored and who.user_id != owner:
+            for key in sharing.OWNER_FIELDS:
+                incoming.pop(key, None)
+                if key in stored:
+                    incoming[key] = stored[key]
+            incoming["title"] = stored.get("title") or incoming.get("title") or ""
+        sharing.stamp(stored, incoming, owner, who.user_id, who.name or user_name(session, who.user_id))
+
+        def moment(data: dict) -> float:
+            value = data.get("updatedAt")
+            return value if isinstance(value, (int, float)) else 0
+        merged = bool(stored) and moment(stored) != base
+        if merged:
+            incoming = sharing.merge(stored, incoming, owner)
+        # Later than the stored copy whatever the clock of the client says.
+        at = incoming["updatedAt"] = max(moment(incoming), moment(stored) + 1 if stored else 0) or int(time.time() * 1000)
+        body = json.dumps(incoming, ensure_ascii=False)
+        version = max(int(time.time() * 1000), row.logical_version + 1 if row else 0)
+        _write(session, owner, "conversation", entity_id, body, version)
+        mentions = record_mentions(session, owner, entity_id, body, who.user_id)
+        session.commit()
+        push_mentions(mentions)
+        return {"ok": True, "updatedAt": at, "version": version, "merged": merged, **({"data": body} if merged else {})}
+
     @app.put("/entities/{kind}/{entity_id}")
-    async def save_entity(kind: str, entity_id: str, request: Request, space: str = "", who: Caller = Depends(caller)):
+    async def save_entity(kind: str, entity_id: str, request: Request, space: str = "", base: float | None = None,
+                          who: Caller = Depends(caller)):
         owner = owner_for(who, space, write=True)
         body = (await request.body()).decode("utf-8")
         with Session(engine) as session:
+            if kind == "conversation" and not space and base is not None:
+                incoming = _json(body, {})
+                if incoming and is_shared(session, owner, entity_id, str(incoming.get("projectId") or "")):
+                    return write_shared(session, owner, entity_id, incoming, base, who)
             stale = _write(session, owner, kind, entity_id, body, version_of(request))
             if stale:
                 return stale
@@ -278,7 +322,10 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
 
     @app.get("/attachments/{attachment_id}")
     def get_attachment(attachment_id: str, space: str = "", who: Caller = Depends(caller)):
-        target = attachment_path(owner_for(who, space, write=False), attachment_id)
+        return send_attachment(owner_for(who, space, write=False), attachment_id)
+
+    def send_attachment(owner: str, attachment_id: str) -> Response:
+        target = attachment_path(owner, attachment_id)
         if not target.is_file():
             raise HTTPException(404, "no such attachment")
         meta = _json(target.with_name(target.name + ".json").read_text(encoding="utf-8")
@@ -316,14 +363,16 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
             return set(cfg.groups[principal[6:]].members)
         return {principal}
 
+    def members_of(session: Session, owner: str, kind: str, entity_id: str) -> set[str]:
+        return {m for r in session.exec(select(ShareEntry).where(
+            ShareEntry.owner_id == owner, ShareEntry.kind == kind, ShareEntry.entity_id == entity_id)).all()
+            for m in expand(r.member_id)}
+
     def record_mentions(session: Session, owner: str, conversation_id: str, body: str, author: str) -> list[dict]:
         """Mentions carried by the messages (field `mentions`, set by the client), for people with access only."""
         data = _json(body, {})
-        allowed = {owner} | {m for r in session.exec(select(ShareEntry).where(
-            ShareEntry.owner_id == owner,
-            ((ShareEntry.kind == "conversation") & (ShareEntry.entity_id == conversation_id))
-            | ((ShareEntry.kind == "project") & (ShareEntry.entity_id == (data.get("projectId") or ""))))).all()
-                             for m in expand(r.member_id)}
+        allowed = {owner} | members_of(session, owner, "conversation", conversation_id) \
+            | members_of(session, owner, "project", str(data.get("projectId") or ""))
         created = []
         for index, message in enumerate(data.get("messages") or []):
             if not isinstance(message, dict) or message.get("role") != "user":
@@ -368,7 +417,8 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
                 if url and m["owner_id"] != m["user_id"]:
                     url += f"&sharedOwner={m['owner_id']}"
                 payload = {"type": "mention", "title": m.get("author_name") or "Mention", "body": m.get("excerpt", ""),
-                           "tag": f"{m['owner_id']}:{m['conversation_id']}:{m['message_index']}", "url": url}
+                           "tag": f"{m['owner_id']}:{m['conversation_id']}:{m['message_index']}", "url": url,
+                           "owner": m["owner_id"], "conversationId": m["conversation_id"]}
                 if push.send(cfg, engine, m["user_id"], payload):
                     with Session(engine) as session:
                         row = session.get(MentionEntry, {k: m[k] for k in ("owner_id", "conversation_id", "message_index", "user_id")})
@@ -402,6 +452,9 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
         if member_id.startswith("group:") and member_id[6:] not in cfg.groups_of(who.user_id):
             raise HTTPException(400, "you can only share with a group you belong to")
         with Session(engine) as session:
+            # The same rules as messages (messages.py): what is shared can be written in, and notifies.
+            if not app.state.may_share(session, who.user_id, member_id):
+                raise HTTPException(403, f"{user_name(session, member_id)} cannot be shared with")
             owned = session.get(StoredEntity, {"user_id": who.user_id, "kind": kind, "id": entity_id})
             if not owned or owned.deleted:
                 raise HTTPException(404, "no such item")
@@ -421,7 +474,8 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
         return {"ok": True}
 
     @app.get("/shared")
-    def shared_with_me(who: Caller = Depends(caller)):
+    def shared_with_me(metadata_only: bool = False, who: Caller = Depends(caller)):
+        """`metadata_only`: ids and versions, so a client downloads only what changed (GET /shared/{owner}/…)."""
         out, seen = [], set()
         with Session(engine) as session:
             for share in session.exec(select(ShareEntry).where(ShareEntry.member_id.in_(cfg.principals(who.user_id)))).all():
@@ -445,43 +499,77 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
                         out.append({"kind": "conversation", "id": conv.id, "owner": share.owner_id,
                                     "ownerName": owner_name, "data": conv.data_json, "version": conv.logical_version,
                                     "viaProject": share.entity_id})
+        if metadata_only:
+            for item in out:
+                del item["data"]
         return {"items": out}
 
+    @app.get("/shared/{owner_id}/conversation/{entity_id}/attachments/{attachment_id}")
+    def get_shared_attachment(owner_id: str, entity_id: str, attachment_id: str, who: Caller = Depends(caller)):
+        """A file an answer of the conversation shows, for everyone in it, whoever's account holds it."""
+        with Session(engine) as session:
+            if who.user_id != owner_id and not member_can_access(session, who.user_id, owner_id, "conversation", entity_id):
+                raise HTTPException(403, "not shared with you")
+            row = session.get(StoredEntity, {"user_id": owner_id, "kind": "conversation", "id": entity_id})
+            account = sharing.account_of(_json(row.data_json, {}), attachment_id, owner_id) if row and not row.deleted else None
+            # Its author must still be in the conversation.
+            if account is None or (account != owner_id
+                                   and not member_can_access(session, account, owner_id, "conversation", entity_id)):
+                raise HTTPException(404, "no such attachment")
+        return send_attachment(account, attachment_id)
+
+    @app.get("/shared/{owner_id}/{kind}/{entity_id}/people")
+    def people_of(owner_id: str, kind: str, entity_id: str, who: Caller = Depends(caller)):
+        """Everyone in a shared conversation or project, its owner first: whom the caller may mention there."""
+        with Session(engine) as session:
+            if who.user_id != owner_id and not member_can_access(session, who.user_id, owner_id, kind, entity_id):
+                raise HTTPException(403, "not shared with you")
+            row = session.get(StoredEntity, {"user_id": owner_id, "kind": kind, "id": entity_id})
+            if not row or row.deleted:
+                raise HTTPException(404, "no such item")
+            project_id = _json(row.data_json, {}).get("projectId") if kind == "conversation" else None
+            ids = members_of(session, owner_id, kind, entity_id)
+            if project_id:
+                ids |= members_of(session, owner_id, "project", project_id)
+            names = {i: user_name(session, i) for i in ids - {owner_id}}
+            return {"people": [{"id": owner_id, "name": user_name(session, owner_id)},
+                               *({"id": i, "name": n} for i, n in sorted(names.items(), key=lambda x: x[1].lower()))]}
+
     @app.get("/shared/{owner_id}/{kind}/{entity_id}")
-    def get_shared(owner_id: str, kind: str, entity_id: str, who: Caller = Depends(caller)):
+    def get_shared(owner_id: str, kind: str, entity_id: str, known: int = 0, who: Caller = Depends(caller)):
         with Session(engine) as session:
             if not member_can_access(session, who.user_id, owner_id, kind, entity_id):
                 raise HTTPException(403, "not shared with you")
             row = session.get(StoredEntity, {"user_id": owner_id, "kind": kind, "id": entity_id})
             if not row or row.deleted:
                 raise HTTPException(404, "no such item")
+            if known and known == row.logical_version:
+                return {"id": row.id, "version": row.logical_version, "unchanged": True}
             return {"id": row.id, "data": row.data_json, "version": row.logical_version}
 
     @app.put("/shared/{owner_id}/conversation/{entity_id}")
-    async def save_shared_conversation(owner_id: str, entity_id: str, request: Request, who: Caller = Depends(caller)):
-        """A member writes in a shared conversation, or creates one in a project shared with them."""
-        body = (await request.body()).decode("utf-8")
+    async def save_shared_conversation(owner_id: str, entity_id: str, request: Request, base: float | None = None,
+                                       who: Caller = Depends(caller)):
+        """A member writes in a shared conversation, or creates one in a project shared with them. `base`: see
+        write_shared; without it (an older client) what others wrote meanwhile is kept too."""
         try:
-            incoming = json.loads(body)
+            incoming = json.loads((await request.body()).decode("utf-8"))
         except ValueError:
+            raise HTTPException(400, "invalid JSON")
+        if not isinstance(incoming, dict):
             raise HTTPException(400, "invalid JSON")
         with Session(engine) as session:
             existing = session.get(StoredEntity, {"user_id": owner_id, "kind": "conversation", "id": entity_id})
-            if existing and not existing.deleted:
+            if existing and existing.deleted:
+                raise HTTPException(404, "no such item")          # erased by its owner: never brought back by a member
+            if existing:
                 if not member_can_access(session, who.user_id, owner_id, "conversation", entity_id):
                     raise HTTPException(403, "not shared with you")
             else:
-                project_id = incoming.get("projectId") if isinstance(incoming, dict) else None
-                if not project_id or not session.get(ShareEntry, {"owner_id": owner_id, "kind": "project",
-                                                                  "entity_id": project_id, "member_id": who.user_id}):
+                project_id = incoming.get("projectId")
+                if not isinstance(project_id, str) or not shared_with(session, who.user_id, owner_id, "project", project_id):
                     raise HTTPException(403, "you can only create conversations in projects shared with you")
-            stale = _write(session, owner_id, "conversation", entity_id, body, version_of(request))
-            if stale:
-                return stale
-            mentions = record_mentions(session, owner_id, entity_id, body, who.user_id)
-            session.commit()
-        push_mentions(mentions)
-        return {"ok": True}
+            return write_shared(session, owner_id, entity_id, incoming, -1 if base is None else base, who)
 
     @app.get("/mentions")
     def my_mentions(who: Caller = Depends(caller)):
