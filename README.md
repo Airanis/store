@@ -91,11 +91,14 @@ to change any key without forking.
 | GET | `/shared/{owner}/{kind}/{id}/people` | Everyone in it (owner included): whom one may mention. |
 | PUT | `/shared/{owner}/conversation/{id}` | Write in a shared conversation, or create one in a shared project; `base`: see below. |
 | GET | `/shared/{owner}/conversation/{id}/attachments/{file}` | A file one of its answers shows, whoever's account holds it. |
+| GET / PUT | `/shared/{owner}/conversation/{id}/app[/{page}[/state]]` | The page attached to a shared conversation, and what is done in it: each their own, or in common (its owner chooses). |
 | GET / POST | `/mentions`, `/mentions/ack` | Unacknowledged mentions of the caller; acknowledge them. |
 | GET / POST | `/push/key`, `/push/subscribe`, `/push/unsubscribe` | Web Push / UnifiedPush subscriptions. |
 | GET / PUT | `/mcp-catalog` | Tool groups and who may use them (writing: administrators). |
 | GET / PUT | `/miniapps`, `/miniapps/{id}/visibilite` | Mini-apps and their visibility per profile (writing: administrators). |
 | GET | `/groups` | Groups of the caller, with their members. |
+| GET | `/admin/people` | Everyone, with their profile, devices and groups (administrators). |
+| POST / PUT / DELETE | `/admin/groups[/{name}]`, `/admin/groups/{name}/members/{user}` | Make, rename and delete groups, add and remove people (administrators). |
 | GET / PUT | `/email/settings` | The assistant's address, the trigger, and the caller's sender addresses. |
 | GET / DELETE | `/email/messages[/{id}]`, POST `…/retry` | Requests received by email and their status. |
 | POST | `/email/notify` | Mail a user at their registered address (for the harness). |

@@ -25,7 +25,8 @@ kinds = ["conversation", "project"]      # what users may share with each other
 hidden_user_prefixes = ["guest:", "space:"]
 
 # Groups: people who belong together. Share with "group:family" to share with all of them; use a group in spaces
-# and in a mini-app's allowedUsers.
+# and in a mini-app's allowedUsers. Administrators also make and change groups in the apps (Settings › People): those
+# are kept in the database, and a group of this file changed there no longer follows the file.
 [groups.family]
 label = "Family"
 members = ["alice", "bob", "carol", "dan"]

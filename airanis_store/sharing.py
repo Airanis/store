@@ -12,8 +12,16 @@ from collections import Counter
 OWNER_FIELDS = ("projectId", "pinned", "archived", "createdAt", "origin", "miniapp")
 
 
+PAGE = "page:"          # before the id of a page (artifact) an answer shows, among its files
+
+
 def _files(message: dict) -> tuple:
-    return tuple(sorted(str(c.get("attachment") or "") for c in message.get("creations") or [] if isinstance(c, dict)))
+    """What the message gives access to, in its author's account: a copy that names something else is not theirs."""
+    found = [str(c.get("attachment") or "") for c in message.get("creations") or [] if isinstance(c, dict)]
+    for w in message.get("widgets") or []:
+        if isinstance(w, dict) and w.get("type") == "artifact" and isinstance(w.get("data"), dict) and w["data"].get("id"):
+            found.append(PAGE + str(w["data"]["id"]))
+    return tuple(sorted(found))
 
 
 def _key(message: dict, owner: str) -> tuple:

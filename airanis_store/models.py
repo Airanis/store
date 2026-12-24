@@ -65,6 +65,15 @@ class KnownUser(SQLModel, table=True):
     profile: str = Field(default="")      # last profile the gateway gave (admin, user, child…): background work uses it
 
 
+class GroupEntry(SQLModel, table=True):
+    """A group made or changed by an administrator in the apps (people.py); stronger than store.toml's of that name."""
+    __tablename__ = "people_groups"
+    name: str = Field(primary_key=True)
+    label: str = Field(default="")
+    members_json: str = Field(default="[]")
+    updated_at: float = Field(default_factory=time.time)
+
+
 class McpCatalogEntry(SQLModel, table=True):
     """Tool groups (MCP servers, extensions) offered to clients, and who may use them."""
     __tablename__ = "mcp_catalog"

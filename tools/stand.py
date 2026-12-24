@@ -80,7 +80,7 @@ def build(folder: Path, web: str, lang: str) -> FastAPI:
 
     team = Group("team", label="L'équipe" if lang == "fr" else "The Team", members=["noemie", "bastien", "capucine"])
     app.mount("/api/store", AsPerson(create_app(Config(token=TOKEN, database_url=f"sqlite:///{folder}/store.db",
-                                                       attachment_dir=folder / "files", groups={"team": team}), extensions=[])))
+                                                       attachment_dir=folder / "files", admins=["olga"], groups={"team": team}), extensions=[])))
     if web:
         @app.get("/config.json")
         def config():

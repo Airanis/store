@@ -36,7 +36,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from .texts import T
 from . import config as config_mod
-from . import migrations, push, sharing
+from . import chatapps, migrations, people, push, sharing
 from .models import (KnownUser, McpCatalogEntry, MentionEntry, MiniAppCatalogEntry, PushSubscription, ShareEntry,
                      StoredEntity)
 
@@ -281,6 +281,8 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
             stale = _write(session, owner, kind, entity_id, "{}", version_of(request), deleted=True)
             if stale:
                 return stale
+            if kind == "conversation" and session.get(StoredEntity, {"user_id": owner, "kind": chatapps.KIND, "id": entity_id}):
+                _write(session, owner, chatapps.KIND, entity_id, "{}", 0, deleted=True)     # what was done in its app goes too
             session.commit()
         return {"ok": True}
 
@@ -517,6 +519,8 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
                                    and not member_can_access(session, account, owner_id, "conversation", entity_id)):
                 raise HTTPException(404, "no such attachment")
         return send_attachment(account, attachment_id)
+
+    chatapps.install(app, engine, caller, member_can_access)
 
     @app.get("/shared/{owner_id}/{kind}/{entity_id}/people")
     def people_of(owner_id: str, kind: str, entity_id: str, who: Caller = Depends(caller)):
@@ -776,6 +780,7 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
     from . import messages, vault
     messages.install(app, cfg, engine, caller, attachment_path, user_name, _write)
     vault.install(app, cfg, caller)
+    people.install(app, cfg, engine, caller, user_name)
     for module in modules:
         module.setup(app)
     if modules:
