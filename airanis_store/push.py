@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 
 from . import apns, fcm
 from .config import Config
-from .models import PushSubscription
+from .models import KnownUser, PushSubscription
 
 logger = logging.getLogger("airanis.store.push")
 
@@ -62,6 +62,9 @@ def send(cfg: Config, engine, user_id: str, payload: dict) -> bool:
         return False
     delivered = False
     with Session(engine) as session:
+        row = session.get(KnownUser, user_id)
+        if row is not None and row.cut:
+            return False
         for sub in session.exec(select(PushSubscription).where(PushSubscription.user_id == user_id)).all():
             if sub.endpoint.startswith(fcm.PREFIX):
                 f = firebase(cfg)

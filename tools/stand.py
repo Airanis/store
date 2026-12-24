@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import uvicorn                                                   # noqa: E402
 from fastapi import FastAPI, HTTPException, Request              # noqa: E402
-from fastapi.responses import StreamingResponse                  # noqa: E402
+from fastapi.responses import JSONResponse, StreamingResponse                  # noqa: E402
 from fastapi.staticfiles import StaticFiles                      # noqa: E402
 from airanis_store.app import create_app                         # noqa: E402
 from airanis_store.config import Config, Group                   # noqa: E402
@@ -69,6 +69,23 @@ def build(folder: Path, web: str, lang: str) -> FastAPI:
             yield json.dumps({"message": {"content": f"Answer {n}."}}) + "\n"
             yield json.dumps({"done": True}) + "\n"
         return StreamingResponse(answer(), media_type="application/x-ndjson")
+
+    cut = {}                             # the gateway's /admin/access: who is refused, said to the store as it does
+
+    @app.get("/admin/access")
+    def access():
+        return {"editable": True, "cut": [{"id": u, "at": 0, "by": "olga"} for u in cut]}
+
+    @app.put("/admin/access/{user}")
+    async def set_access(user: str, request: Request):
+        on = (await request.json())["cut"]
+        cut.update({user: 1}) if on else cut.pop(user, None)
+        return {**access(), "background": True}
+
+    @app.middleware("http")
+    async def refused(request: Request, call_next):
+        who = person(request.headers)
+        return JSONResponse({"detail": "An administrator has cut the access of this account."}, 403) if who and who["sub"] in cut else await call_next(request)
 
     @app.get("/stand/asked")
     def what_was_asked():

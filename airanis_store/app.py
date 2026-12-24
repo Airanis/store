@@ -438,7 +438,8 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
             ids |= set(known)
             return {"users": [{"id": uid, "name": user_name(session, uid),
                                "profile": known[uid].profile if uid in known else ""} for uid in sorted(ids)
-                              if uid != who.user_id and not any(uid.startswith(p) for p in cfg.hidden_user_prefixes)]}
+                              # Cut off: nobody to share with, and the harness, which reads this list, runs nothing for them.
+                              if uid != who.user_id and not (uid in known and known[uid].cut) and not any(uid.startswith(p) for p in cfg.hidden_user_prefixes)]}
 
     @app.get("/shares/mine")
     def my_shares(who: Caller = Depends(caller)):

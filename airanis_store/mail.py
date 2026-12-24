@@ -33,7 +33,7 @@ from sqlmodel import Session, select
 
 from .config import Config
 from .texts import T
-from .models import EmailMessageRecord, EmailOutboxItem, EmailSenderRule, StoredEntity
+from .models import EmailMessageRecord, EmailOutboxItem, EmailSenderRule, KnownUser, StoredEntity
 
 logger = logging.getLogger("airanis.store.mail")
 TEXT_TYPES = ("text/", "application/json", "application/xml", "application/csv")
@@ -341,6 +341,9 @@ def install(app: FastAPI, cfg: Config, engine, caller: Callable, attachment_path
             if rule is None or not rule.enabled:
                 raise HTTPException(403, "sender not registered")
             user_id = rule.user_id
+            known = session.get(KnownUser, user_id)
+            if known is not None and known.cut:
+                raise HTTPException(403, "sender not registered")
             if message_id and session.exec(select(EmailMessageRecord).where(
                     EmailMessageRecord.user_id == user_id, EmailMessageRecord.message_id == message_id)).first():
                 return {"ok": True, "duplicate": True}

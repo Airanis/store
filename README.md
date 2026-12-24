@@ -100,6 +100,7 @@ to change any key without forking.
 | GET / PUT | `/miniapps`, `/miniapps/{id}/visibilite` | Mini-apps and their visibility per profile (writing: administrators). |
 | GET | `/groups` | Groups of the caller, with their members. |
 | GET | `/admin/people` | Everyone, with their profile, devices and groups (administrators). |
+| PUT | `/admin/people/{user}/access` | Cut someone off or give their access back; for the gateway, which refuses them (administrators). |
 | POST / PUT / DELETE | `/admin/groups[/{name}]`, `/admin/groups/{name}/members/{user}` | Make, rename and delete groups, add and remove people (administrators). |
 | GET / PUT | `/email/settings` | The assistant's address, the trigger, and the caller's sender addresses. |
 | GET / DELETE | `/email/messages[/{id}]`, POST `…/retry` | Requests received by email and their status. |

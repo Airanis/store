@@ -63,6 +63,7 @@ class KnownUser(SQLModel, table=True):
     display_name: str = Field(default="")
     last_seen: float = Field(default_factory=time.time)
     profile: str = Field(default="")      # last profile the gateway gave (admin, user, child…): background work uses it
+    cut: bool = Field(default=False)      # access cut by an administrator (the gateway refuses them): nothing runs for them
 
 
 class GroupEntry(SQLModel, table=True):

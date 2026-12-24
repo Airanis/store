@@ -116,3 +116,16 @@ def test_unregistered_unverified_and_untriggered(client):
     r = client.post("/email/inbound", content=message("just saying hi"),
                     headers={**CONNECTOR, "X-Authentication-Results": PASS}).json()
     assert wait(client, r["id"])["status"] == "ignored"
+
+
+def test_no_request_by_email_once_cut_off(client):
+    client.put("/email/settings", json={"senders": [{"email": "alice@home.example"}]}, headers=A)
+    from sqlmodel import Session
+    from airanis_store.models import KnownUser
+    with Session(client.app.state.engine) as s:
+        row = s.get(KnownUser, "alice")
+        row.cut = True
+        s.add(row)
+        s.commit()
+    r = client.post("/email/inbound", content=message("@airanis book a table"), headers={**CONNECTOR, "X-Authentication-Results": PASS})
+    assert r.status_code == 403 and not client.calls

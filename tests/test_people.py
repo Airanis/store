@@ -64,3 +64,18 @@ def test_changes_outlive_a_restart(tmp_path):
     with start() as c:
         groups = {g["name"]: g for g in c.get("/admin/people", headers=h("dad")).json()["groups"]}
         assert groups["family"]["members"] == ["dad"] and groups["family"]["fromFile"] and groups["friends"]["members"] == ["dad"]
+
+
+def test_cut_off_nothing_runs_for_them(family, monkeypatch):  # noqa: F811
+    d = h("dad")
+    family.get("/groups", headers=h("neighbour"))
+    ids = lambda: [u["id"] for u in family.get("/users", headers=d).json()["users"]]
+    assert "neighbour" in ids()
+    assert family.put("/admin/people/neighbour/access", json={"cut": True}, headers=h("mum")).status_code == 403
+    assert family.put("/admin/people/dad/access", json={"cut": True}, headers=d).status_code == 400
+    assert family.put("/admin/people/neighbour/access", json={"cut": True}, headers=d).json()["ok"]
+    assert "neighbour" not in ids()                                             # the list the harness runs tasks from
+    family.get("/groups", headers=h("neighbour"))                               # seen again: still cut
+    assert {p["id"]: p["cut"] for p in family.get("/admin/people", headers=d).json()["people"]}["neighbour"] is True
+    family.put("/admin/people/neighbour/access", json={"cut": False}, headers=d)
+    assert "neighbour" in ids()

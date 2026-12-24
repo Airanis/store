@@ -65,3 +65,9 @@ def _miniapp_access_columns(connection: Connection) -> None:
 def _known_user_profile(connection: Connection) -> None:
     """Profile of each known user, for work done without a request (scheduled tasks)."""
     add_missing_columns(connection, "known_users", {"profile": "TEXT NOT NULL DEFAULT ''"})
+
+
+@migration("2026-12-24-known-user-cut")
+def _known_user_cut(connection: Connection) -> None:
+    """People whose access an administrator cut."""
+    add_missing_columns(connection, "known_users", {"cut": "BOOLEAN NOT NULL DEFAULT 0"})
