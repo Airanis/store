@@ -53,6 +53,10 @@ vapid_private_key_path = "data/vapid_private.pem"
 vapid_subject = ""                       # "mailto:you@example.org"
 # fcm_service_account = "data/firebase-service-account.json"   # apps built with Firebase (google-services.json):
 #                                          Google only carries a type and an id, never a title or a text
+# apns_key = "data/AuthKey_ABC123.p8"      # the iOS app, signed with your own paid Apple developer account: the key, its
+# apns_key_id = "ABC123"                   # id, your team, and the bundle identifier you signed the app with.
+# apns_team_id = "TEAM123456"              # Apple only carries sealed content, opened on the device.
+# apns_topic = "org.airanis.app"
 allow_http = false                       # accept http:// endpoints (a UnifiedPush distributor on your LAN)
 sync_kinds = ["reminder", "delivery"]                # a write of these kinds sends a silent push: the apps sync them at once
 app_url = ""                             # opened by notifications, e.g. "https://chat.example.org"

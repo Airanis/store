@@ -23,6 +23,8 @@ in sync across their devices, with sharing between the people of a household.
   (default: reminders, deliveries to a device) sends a silent "sync", so the apps act at once. Apps built with
   Firebase (no distributor app on the phone) register an FCM token instead: `[push] fcm_service_account`; Google
   then only carries a type and an identifier, the app fetches the rest from the store.
+  The iOS app registers its Apple token: `[push] apns_key` and its three companions, those of the paid developer account
+  that signed the app; Apple only carries content sealed for the device.
 - **No telemetry.** SQLite to start, PostgreSQL when you want.
 
 Part of [Airanis](https://github.com/Airanis): self-hosted AI you control. It sits behind a gateway that signs users

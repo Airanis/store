@@ -606,7 +606,8 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
 
     @app.get("/push/key")
     def push_key(who: Caller = Depends(caller)):
-        return {"publicKey": cfg.vapid_public_key if push.web_push(cfg) else "", "fcm": push.firebase(cfg) is not None}
+        return {"publicKey": cfg.vapid_public_key if push.web_push(cfg) else "", "fcm": push.firebase(cfg) is not None,
+                "apns": push.apple(cfg) is not None}
 
     @app.post("/push/subscribe")
     async def push_subscribe(request: Request, who: Caller = Depends(caller)):
@@ -616,8 +617,12 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
             if len(token) > 4096 or not re.fullmatch(r"[\w:\-.]+", token):
                 raise HTTPException(400, "invalid subscription")
             sub = {"endpoint": push.fcm.PREFIX + token, "keys": {"p256dh": "-", "auth": "-"}}
+        elif sub.get("apns"):                                     # the iOS app: Apple's token, and the keys that seal
+            if not push.apns.valid(sub):
+                raise HTTPException(400, "invalid subscription")
+            sub["endpoint"] = push.apns.endpoint(sub)
         endpoint, keys = str(sub.get("endpoint") or ""), sub.get("keys") or {}
-        if not (endpoint.startswith(push.fcm.PREFIX) or push.endpoint_ok(cfg, endpoint)) or not keys.get("p256dh") or not keys.get("auth"):
+        if not (endpoint.startswith((push.fcm.PREFIX, push.apns.PREFIX)) or push.endpoint_ok(cfg, endpoint)) or not keys.get("p256dh") or not keys.get("auth"):
             raise HTTPException(400, "invalid subscription")
         with Session(engine) as session:
             row = session.get(PushSubscription, endpoint) or PushSubscription(endpoint=endpoint, user_id=who.user_id,

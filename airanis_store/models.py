@@ -47,7 +47,7 @@ class MentionEntry(SQLModel, table=True):
 
 
 class PushSubscription(SQLModel, table=True):
-    """Web Push subscription: a browser, or an Android app through a UnifiedPush distributor."""
+    """Web Push subscription: a browser, an Android app through a UnifiedPush distributor, a Firebase or an Apple token."""
     __tablename__ = "push_subscriptions"
     endpoint: str = Field(primary_key=True)
     user_id: str = Field(index=True)

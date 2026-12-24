@@ -31,7 +31,7 @@ def test_share_project_gives_its_conversations_and_mentions(store):
 
 
 def test_push_subscriptions(store):
-    assert store.get("/push/key", headers=A).json() == {"publicKey": "", "fcm": False}       # push not configured
+    assert store.get("/push/key", headers=A).json() == {"publicKey": "", "fcm": False, "apns": False}       # push not configured
     sub = {"endpoint": "https://push.example.org/abc", "keys": {"p256dh": "k", "auth": "a"}}
     assert store.post("/push/subscribe", json=sub, headers=A).json()["ok"]
     assert store.post("/push/subscribe", json={**sub, "endpoint": "http://lan/x"}, headers=A).status_code == 400

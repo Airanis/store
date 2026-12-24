@@ -3,7 +3,8 @@
 Web Push serves browsers (PWA) and Android apps through UnifiedPush: a UnifiedPush distributor (ntfy, NextPush…)
 hands the app a Web Push endpoint, which the app registers here like a browser would. No Google service is
 involved unless the user's distributor uses one. Apps built with Firebase register an FCM token instead (kept as
-the endpoint "fcm:<token>"); Google then only carries a type and an identifier (fcm.py).
+the endpoint "fcm:<token>"); Google then only carries a type and an identifier (fcm.py). The iOS app registers its
+Apple token ("apns:<token>"); Apple only carries content sealed for the device (apns.py).
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from typing import Callable
 
 from sqlmodel import Session, select
 
-from . import fcm
+from . import apns, fcm
 from .config import Config
 from .models import PushSubscription
 
@@ -36,8 +37,19 @@ def firebase(cfg: Config) -> fcm.Fcm | None:
     return f if f.enabled else None
 
 
+_apns: dict[tuple, apns.Apns] = {}
+
+
+def apple(cfg: Config) -> apns.Apns | None:
+    if not (cfg.apns_key and cfg.apns_key_id and cfg.apns_team_id):
+        return None
+    given = (cfg.apns_key, cfg.apns_key_id, cfg.apns_team_id, cfg.apns_topic)
+    a = _apns.get(given) or _apns.setdefault(given, apns.Apns(*given))
+    return a if a.enabled else None
+
+
 def enabled(cfg: Config) -> bool:
-    return web_push(cfg) or firebase(cfg) is not None
+    return web_push(cfg) or firebase(cfg) is not None or apple(cfg) is not None
 
 
 def endpoint_ok(cfg: Config, endpoint: str) -> bool:
@@ -62,6 +74,18 @@ def send(cfg: Config, engine, user_id: str, payload: dict) -> bool:
                     session.delete(sub)
                 except Exception as exc:  # network, key…
                     logger.warning("fcm failed: %s", type(exc).__name__)
+                continue
+            if sub.endpoint.startswith(apns.PREFIX):
+                a = apple(cfg)
+                if a is None:
+                    continue
+                try:
+                    a.send(sub.endpoint, sub.p256dh, sub.auth, payload)
+                    delivered = True
+                except apns.Gone:
+                    session.delete(sub)
+                except Exception as exc:  # network, key…
+                    logger.warning("apns failed: %s", type(exc).__name__)
                 continue
             if not web_push(cfg):
                 continue

@@ -85,6 +85,10 @@ class Config:
     vapid_private_key_path: str = "data/vapid_private.pem"
     vapid_subject: str = ""                       # "mailto:you@example.org"
     fcm_service_account: str = ""                 # Firebase service account JSON: FCM for apps built with Firebase
+    apns_key: str = ""                            # Apple push key (AuthKey_….p8): the iOS app signed by the same team
+    apns_key_id: str = ""
+    apns_team_id: str = ""
+    apns_topic: str = "org.airanis.app"           # the bundle identifier of the app
     push_allow_http: bool = False                 # accept http:// push endpoints (UnifiedPush on a LAN)
     push_sync_kinds: list[str] = field(default_factory=lambda: ["reminder", "delivery"])   # a write sends a silent "sync" push
     app_url: str = ""                             # base URL opened by notifications, e.g. https://chat.example.org
@@ -128,6 +132,10 @@ def load(path: str | None = None, env: dict | None = None) -> Config:
         vapid_private_key_path=push.get("vapid_private_key_path", Config.vapid_private_key_path),
         vapid_subject=push.get("vapid_subject", ""),
         fcm_service_account=push.get("fcm_service_account", ""),
+        apns_key=push.get("apns_key", ""),
+        apns_key_id=push.get("apns_key_id", ""),
+        apns_team_id=push.get("apns_team_id", ""),
+        apns_topic=push.get("apns_topic", Config.apns_topic),
         push_allow_http=bool(push.get("allow_http", False)),
         push_sync_kinds=list(push.get("sync_kinds", ["reminder", "delivery"])),
         app_url=push.get("app_url", ""),
