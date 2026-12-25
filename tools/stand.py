@@ -7,7 +7,7 @@ People are whoever the (unsigned) token says: never put it on a network, it list
 assistant answers "Answer 1.", "Answer 2."… after a moment. Everything is in a temporary folder, removed at the end.
   /api/store/…        the store, as each person       /auth/me        who the caller is
   /api/harness/chat   the assistant                   /stand/asked    what it was asked, to check what an app sends
-  /                   Airanis Web, with --web (a session is put in the page's localStorage by the test)
+  /                   Airanis Web, with --web (the test puts the person's token in the "stand-session" cookie)
 Used by the end-to-end tests of the web and Android apps. Needs the store's requirements.txt.
 """
 import argparse, asyncio, base64, json, os, sys, tempfile, urllib.parse
@@ -26,7 +26,8 @@ TOKEN = "stand"
 
 
 def person(headers) -> dict | None:
-    parts = (headers.get("authorization") or "").removeprefix("Bearer ").split(".")
+    cookies = dict(c.strip().partition("=")[::2] for c in (headers.get("cookie") or "").split(";"))
+    parts = (headers.get("authorization") or cookies.get("stand-session") or "").removeprefix("Bearer ").split(".")
     try:
         return json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
     except (IndexError, ValueError):
@@ -59,6 +60,13 @@ def build(folder: Path, web: str, lang: str) -> FastAPI:
             raise HTTPException(401, "sign in")
         return {"id": who["sub"], "name": who["name"], "profile": "user"}
 
+    @app.get("/auth/session")
+    def session(request: Request):
+        """As the gateway answers Airanis Web."""
+        who = person(request.headers)
+        return {"signed_in": True, "user": {"username": who["sub"], "name": who["name"], "groups": who.get("groups", []),
+                                            "profile": "admin" if "admins" in who.get("groups", []) else "user"}} if who else {"signed_in": False}
+
     @app.post("/api/harness/chat")
     async def chat(request: Request):
         asked.append(await request.json())
@@ -84,7 +92,7 @@ def build(folder: Path, web: str, lang: str) -> FastAPI:
 
     @app.middleware("http")
     async def refused(request: Request, call_next):
-        who = person(request.headers)
+        who = person(request.headers) if request.url.path.startswith(("/api/", "/auth/", "/admin/")) else None      # not the page
         return JSONResponse({"detail": "An administrator has cut the access of this account."}, 403) if who and who["sub"] in cut else await call_next(request)
 
     @app.get("/stand/asked")
@@ -102,7 +110,7 @@ def build(folder: Path, web: str, lang: str) -> FastAPI:
         @app.get("/config.json")
         def config():
             example = json.loads((Path(web) / "config.example.json").read_text())
-            return {**example, "gateway": "", "lang": lang, "oidc": {"issuer": "stand", "clientId": "stand", "scopes": "openid"}}
+            return {**example, "gateway": "", "lang": lang}
         app.mount("/", StaticFiles(directory=web, html=True))
     return app
 
