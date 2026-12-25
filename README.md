@@ -44,7 +44,7 @@ curl -X PUT localhost:8770/entities/note/n1 -H "Authorization: Bearer change-me"
 curl localhost:8770/entities/note -H "Authorization: Bearer change-me" -H "X-Airanis-User: alice"
 ```
 
-With Docker: the ready-made image `ghcr.io/airanis/store:0.2` (amd64, arm64), or your own build,
+With Docker: the ready-made image `ghcr.io/airanis/store:0.3` (amd64, arm64), or your own build,
 `docker compose -f docker-compose.example.yml up --build`. The container runs without root, as user 10001: the folders mounted for its data must belong to it
 (`sudo chown -R 10001:10001 data`), also once when coming from an image that ran as root (0.2 and before).
 
@@ -130,6 +130,10 @@ identity dependency and `app.state.engine` the database. Data migrations use `@m
 pip install -r requirements.txt pytest httpx
 pytest
 ```
+
+## Changelog
+
+The changes of all the services: [CHANGELOG.md](https://github.com/Airanis/harness/blob/main/CHANGELOG.md) in harness.
 
 ## Disclaimer
 
