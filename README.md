@@ -45,7 +45,8 @@ curl localhost:8770/entities/note -H "Authorization: Bearer change-me" -H "X-Air
 ```
 
 With Docker: the ready-made image `ghcr.io/airanis/store:0.2` (amd64, arm64), or your own build,
-`docker compose -f docker-compose.example.yml up --build`.
+`docker compose -f docker-compose.example.yml up --build`. The container runs without root, as user 10001: the folders mounted for its data must belong to it
+(`sudo chown -R 10001:10001 data`), also once when coming from an image that ran as root (0.2 and before).
 
 ## Trust model
 

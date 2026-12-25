@@ -9,4 +9,4 @@ services:
       - AIRANIS_STORE_TOKEN=${AIRANIS_STORE_TOKEN:?set a long random token, shared with the gateway}
     volumes:
       - ./store.toml:/app/store.toml:ro
-      - ./data:/app/data
+      - ./data:/app/data        # first: mkdir -p data && sudo chown -R 10001:10001 data
