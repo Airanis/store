@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The placeholder of the README"
+regexes = ["change-me"]
