@@ -97,7 +97,8 @@ def _write(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def install(app: FastAPI, cfg: Config, caller: Callable) -> None:
+def install(app: FastAPI, cfg: Config, caller: Callable) -> Callable[[str], Path]:
+    """Returns where someone's vault is kept, for the backup."""
     root = cfg.attachment_dir.parent / "vault"
 
     def home(owner: str) -> Path:
@@ -292,3 +293,5 @@ def install(app: FastAPI, cfg: Config, caller: Callable) -> None:
         for ext in ("key", "card", "bin"):
             (home(who.user_id) / "items" / f"{ident}.{ext}").unlink(missing_ok=True)
         return {"ok": True}
+
+    return home

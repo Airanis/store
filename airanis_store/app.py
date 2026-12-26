@@ -12,6 +12,7 @@ they belong to.
     GET /spaces                                   shared spaces the caller belongs to
     /messages…                                    messages and files between people (messages.py)
     /vault…                                       the private vault, encrypted (vault.py)
+    GET/PUT /backup                               all of the caller's data, as a zip (backup.py)
     POST /crash-report                            a client's crash report, kept in a local file
 """
 from __future__ import annotations
@@ -783,9 +784,10 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
     if cfg.email.enabled:
         from . import mail
         mail.install(app, cfg, engine, caller, attachment_path)
-    from . import messages, vault
+    from . import backup, messages, vault
     messages.install(app, cfg, engine, caller, attachment_path, user_name, _write)
-    vault.install(app, cfg, caller)
+    vault_home = vault.install(app, cfg, caller)
+    backup.install(app, cfg, engine, caller, attachment_path, vault_home)
     people.install(app, cfg, engine, caller, user_name)
     for module in modules:
         module.setup(app)
