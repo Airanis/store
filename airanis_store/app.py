@@ -478,12 +478,13 @@ def create_app(cfg: config_mod.Config | None = None, extensions: list[str] | Non
         return {"ok": True}
 
     @app.get("/shared")
-    def shared_with_me(metadata_only: bool = False, who: Caller = Depends(caller)):
-        """`metadata_only`: ids and versions, so a client downloads only what changed (GET /shared/{owner}/…)."""
-        out, seen = [], set()
+    def shared_with_me(metadata_only: bool = False, kinds: str = "conversation,project", who: Caller = Depends(caller)):
+        """`metadata_only`: ids and versions, so a client downloads only what changed (GET /shared/{owner}/…). `kinds`:
+        those the client knows; an app older than a kind never receives it."""
+        out, seen, wanted = [], set(), set(kinds.split(","))
         with Session(engine) as session:
             for share in session.exec(select(ShareEntry).where(ShareEntry.member_id.in_(cfg.principals(who.user_id)))).all():
-                if share.owner_id == who.user_id:   # shared with a group the owner belongs to
+                if share.owner_id == who.user_id or share.kind not in wanted:   # shared with a group the owner belongs to
                     continue
                 owner_name = user_name(session, share.owner_id)
                 row = session.get(StoredEntity, {"user_id": share.owner_id, "kind": share.kind, "id": share.entity_id})

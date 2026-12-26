@@ -78,7 +78,7 @@ class Config:
     groups: dict[str, Group] = field(default_factory=dict)
     spaces: dict[str, Space] = field(default_factory=dict)
     email: EmailConfig = field(default_factory=EmailConfig)
-    shareable_kinds: list[str] = field(default_factory=lambda: ["conversation", "project"])
+    shareable_kinds: list[str] = field(default_factory=lambda: ["conversation", "project", "assistant"])
     hidden_user_prefixes: list[str] = field(default_factory=lambda: ["guest:", "space:", "service:"])
     headers: Headers = field(default_factory=Headers)
     vapid_public_key: str = ""
@@ -125,7 +125,7 @@ def load(path: str | None = None, env: dict | None = None) -> Config:
         default_profile=access.get("default_profile", Config.default_profile),
         profiles=list(access.get("profiles", ["admin", "user", "child"])),
         profile_aliases=dict(access.get("profile_aliases", {})),
-        shareable_kinds=list(sharing.get("kinds", ["conversation", "project"])),
+        shareable_kinds=list(sharing.get("kinds", ["conversation", "project", "assistant"])),
         hidden_user_prefixes=list(sharing.get("hidden_user_prefixes", ["guest:", "space:", "service:"])),
         headers=Headers(**data.get("headers", {})),
         vapid_public_key=push.get("vapid_public_key", ""),

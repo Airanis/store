@@ -100,6 +100,16 @@ def test_needs_the_gateway(store):
     assert store.get("/backup").status_code == 401 and store.put("/backup", content=b"").status_code == 401
 
 
+def test_an_assistant_is_shared_only_with_apps_that_know_them(store):
+    put(store, "alice", "assistant", "chef", {"name": "Chef", "instructions": "cook"})
+    assert store.put("/shares/assistant/chef/bob", headers=headers("alice"), json={}).status_code == 200
+    assert store.get("/shared", headers=headers("bob")).json()["items"] == []
+    got = store.get("/shared?kinds=conversation,project,assistant", headers=headers("bob")).json()["items"]
+    assert [(i["kind"], i["id"], i["owner"]) for i in got] == [("assistant", "chef", "alice")]
+    assert "cook" in store.get("/shared/alice/assistant/chef", headers=headers("bob")).text
+    assert store.get("/shared/alice/assistant/chef", headers=headers("carol")).status_code in (403, 404)
+
+
 def test_a_past_reminder_does_not_ring(store):
     put(store, "bob", "reminder", "over", {"text": "a", "at": 1000})
     put(store, "bob", "reminder", "next", {"text": "b", "at": 99999999999999})

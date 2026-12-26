@@ -21,7 +21,7 @@ default_profile = "user"                # profile when the gateway sends none
 profile_aliases = {}                     # header value -> profile, e.g. { "1" = "child" }
 
 [sharing]
-kinds = ["conversation", "project"]      # what users may share with each other
+kinds = ["conversation", "project", "assistant"]   # what users may share with each other
 hidden_user_prefixes = ["guest:", "space:"]
 
 # Groups: people who belong together. Share with "group:family" to share with all of them; use a group in spaces
